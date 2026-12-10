@@ -12,7 +12,7 @@ PREFIX="${PREFIX:-salab}"
 # Storage account names must be globally unique: add a short random suffix once and remember it.
 mkdir -p .lab
 if [[ -f .lab/storage-name ]]; then STORAGE=$(cat .lab/storage-name); else
-  STORAGE="${PREFIX}drill$(tr -dc 'a-z0-9' </dev/urandom | head -c 6)"; echo "$STORAGE" > .lab/storage-name; fi
+  STORAGE="${PREFIX}drill$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"; echo "$STORAGE" > .lab/storage-name; fi
 
 echo "==> Resource group $RG in $LOCATION"
 az group create -n "$RG" -l "$LOCATION" -o none
