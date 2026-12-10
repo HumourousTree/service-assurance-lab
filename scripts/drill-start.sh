@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Start an incident drill: take the DRILL SITE down (never the watched app) and record the time.
+set -euo pipefail
+source .lab/env
+read -r -p "Take down the drill site $DRILL_URL? [y/N] " ok; [[ "$ok" == "y" ]] || exit 1
+az storage blob delete --account-name "$STORAGE" -c '$web' -n index.html -o none 2>/dev/null || \
+  az storage blob delete --account-name "$STORAGE" -c '$web' -n index.html --auth-mode login -o none
+date -u +%Y-%m-%dT%H:%M:%SZ > .lab/outage-start
+echo "Outage started at $(cat .lab/outage-start) UTC. Wait for the alert email, note when it arrives,"
+echo "then fix it with ./scripts/drill-stop.sh"
