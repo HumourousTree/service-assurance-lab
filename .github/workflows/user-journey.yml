@@ -1,10 +1,10 @@
 name: User journey check
 
-# Every hour during Rhodes trading hours (about 9am to 9pm Sydney summer time; cron is UTC),
+# Every hour during Rhodes trading hours, 7am to 10pm (runs 7:17am to 9:17pm Sydney summer time; cron is UTC),
 # plus on demand from the Actions tab. Each run takes about a minute of Actions time.
 on:
   schedule:
-    - cron: '17 22,23,0-10 * * *'
+    - cron: '17 20-23,0-10 * * *'
   workflow_dispatch:
 
 permissions:

@@ -173,7 +173,7 @@ var workbookContent = {
     {
       type: 1
       name: 'intro'
-      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 5 minutes from Sydney, Singapore and Hong Kong. The user journey runs hourly: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only** (set below, Sydney time).' }
+      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 5 minutes from Sydney, Singapore and Hong Kong. The user journey runs hourly: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only**: GYG Rhodes trades 7am to 10pm every day (Rhodes Waterside listing). Change below if that changes.' }
     }
     {
       type: 9
@@ -201,7 +201,7 @@ var workbookContent = {
             label: 'Opens (hour, 24h)'
             type: 1
             isRequired: true
-            value: '9'
+            value: '7'
           }
           {
             id: '6f0e1c55-0003-4b1a-9d10-000000000003'
