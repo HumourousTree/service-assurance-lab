@@ -26,7 +26,7 @@ On [date], the drill site was taken down on purpose to test detection, alerting 
 
 | Measure | Result | Target |
 | --- | --- | --- |
-| Time to detect (first failed check − start) | [min] | ≤ 5 min |
+| Time to detect (first failed check − start) | [min] | ≤ 15 min (one check cycle) |
 | Time to alert (alert − start) | [min] | ≤ 10 min |
 | Time to recover (first pass − start) | [min] | ≤ 20 min |
 | 7-day uptime, watched app | [%] | 99.9% |
