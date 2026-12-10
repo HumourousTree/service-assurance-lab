@@ -20,6 +20,12 @@ param alertEmail string
 @allowed([300, 600, 900])
 param checkFrequencySeconds int = 300
 
+@description('Run the drill site check? Off by default: switch on only while practising an outage drill.')
+param drillCheckEnabled bool = false
+
+@description('Text that must appear on the app page for a check to pass (catches a blank or broken page that still returns 200).')
+param watchedAppMustContain string = 'Daily Crew Allocation'
+
 // Probe locations: Sydney, Singapore, Hong Kong. Three locations let the alert ignore a single flaky probe.
 var probeLocations = [
   { Id: 'emea-au-syd-edge' }
@@ -47,8 +53,8 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
 }
 
 var tests = [
-  { key: 'watched-app', name: 'Watched app (read-only)', url: watchedAppUrl }
-  { key: 'drill-site', name: 'Drill site', url: drillSiteUrl }
+  { key: 'watched-app', name: 'Crew allocation app (read-only)', url: watchedAppUrl, enabled: true, mustContain: watchedAppMustContain }
+  { key: 'drill-site', name: 'Drill site', url: drillSiteUrl, enabled: drillCheckEnabled, mustContain: '' }
 ]
 
 resource webTests 'Microsoft.Insights/webtests@2022-06-15' = [for t in tests: {
@@ -61,7 +67,7 @@ resource webTests 'Microsoft.Insights/webtests@2022-06-15' = [for t in tests: {
   properties: {
     SyntheticMonitorId: '${prefix}-${t.key}'
     Name: t.name
-    Enabled: true
+    Enabled: t.enabled
     Frequency: checkFrequencySeconds
     Timeout: 30
     Kind: 'standard'
@@ -76,6 +82,11 @@ resource webTests 'Microsoft.Insights/webtests@2022-06-15' = [for t in tests: {
       ExpectedHttpStatusCode: 200
       SSLCheck: true
       SSLCertRemainingLifetimeCheck: 7
+      ContentValidation: empty(t.mustContain) ? null : {
+        ContentMatch: t.mustContain
+        IgnoreCase: true
+        PassIfTextFound: true
+      }
     }
   }
 }]
@@ -122,6 +133,167 @@ resource availabilityAlerts 'Microsoft.Insights/metricAlerts@2018-03-01' = [for 
     ]
   }
 }]
+
+// The hourly user-journey check (GitHub Actions) reports here. One failed run is enough to alert:
+// it means the app loaded but did not do its job.
+var journeyTestName = 'User journey: roster to daily sheet'
+resource journeyAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {
+  name: '${prefix}-journey-failed'
+  location: location
+  properties: {
+    displayName: '${prefix}-journey-failed'
+    description: 'The crew allocation app loaded but the roster-to-daily-sheet journey failed.'
+    severity: 1
+    enabled: true
+    scopes: [ appInsights.id ]
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT1H'
+    criteria: {
+      allOf: [
+        {
+          query: 'availabilityResults | where name == "${journeyTestName}" and tolong(success) == 0'
+          timeAggregation: 'Count'
+          operator: 'GreaterThanOrEqual'
+          threshold: 1
+          failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: { actionGroups: [ actionGroup.id ] }
+  }
+}
+
+// Service report (Azure workbook): uptime, speed and journey results, counted in trading hours only.
+var appFilter = '(name startswith "Crew allocation app" or name startswith "Watched app")'
+var inHours = 'extend Local = datetime_utc_to_local(timestamp, "Australia/Sydney") | where hourofday(Local) >= {OpenHour} and hourofday(Local) < {CloseHour}'
+var workbookContent = {
+  version: 'Notebook/1.0'
+  items: [
+    {
+      type: 1
+      name: 'intro'
+      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 5 minutes from Sydney, Singapore and Hong Kong. The user journey runs hourly: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only** (set below, Sydney time).' }
+    }
+    {
+      type: 9
+      name: 'params'
+      content: {
+        version: 'KqlParameterItem/1.0'
+        parameters: [
+          {
+            id: '6f0e1c55-0001-4b1a-9d10-000000000001'
+            version: 'KqlParameterItem/1.0'
+            name: 'TimeRange'
+            label: 'Period'
+            type: 4
+            isRequired: true
+            value: { durationMs: 604800000 }
+            typeSettings: {
+              selectableValues: [ { durationMs: 86400000 }, { durationMs: 604800000 }, { durationMs: 2592000000 } ]
+              allowCustom: true
+            }
+          }
+          {
+            id: '6f0e1c55-0002-4b1a-9d10-000000000002'
+            version: 'KqlParameterItem/1.0'
+            name: 'OpenHour'
+            label: 'Opens (hour, 24h)'
+            type: 1
+            isRequired: true
+            value: '9'
+          }
+          {
+            id: '6f0e1c55-0003-4b1a-9d10-000000000003'
+            version: 'KqlParameterItem/1.0'
+            name: 'CloseHour'
+            label: 'Closes (hour, 24h)'
+            type: 1
+            isRequired: true
+            value: '22'
+          }
+        ]
+      }
+    }
+    {
+      type: 3
+      name: 'kpis'
+      content: {
+        version: 'KqlItem/1.0'
+        query: 'let a = availabilityResults | ${inHours};\nunion\n(a | where ${appFilter} | summarize v = round(100.0 * avg(todouble(tolong(success))), 2) | project Order = 1, Metric = "Uptime in trading hours", Value = strcat(v, "%")),\n(a | where ${appFilter} and tolong(success) == 1 | summarize v = round(avg(duration)) | project Order = 2, Metric = "Average load time", Value = strcat(v, " ms")),\n(a | where name == "${journeyTestName}" | summarize p = countif(tolong(success) == 1), n = count() | project Order = 3, Metric = "User journeys passed", Value = strcat(p, " of ", n)),\n(a | where ${appFilter} | summarize f = countif(tolong(success) == 0), n = count() | project Order = 4, Metric = "Failed checks", Value = strcat(f, " of ", n))\n| order by Order asc'
+        size: 4
+        title: 'Summary for the period'
+        timeContextFromParameter: 'TimeRange'
+        queryType: 0
+        resourceType: 'microsoft.insights/components'
+        visualization: 'tiles'
+        tileSettings: {
+          titleContent: { columnMatch: 'Metric', formatter: 1 }
+          leftContent: { columnMatch: 'Value', formatter: 1 }
+          showBorder: true
+        }
+      }
+    }
+    {
+      type: 3
+      name: 'daily'
+      content: {
+        version: 'KqlItem/1.0'
+        query: 'availabilityResults | ${inHours}\n| summarize ["Uptime %"] = round(100.0 * avgif(todouble(tolong(success)), ${appFilter}), 2), ["Avg load (ms)"] = round(avgif(duration, ${appFilter} and tolong(success) == 1)), ["Checks"] = countif(${appFilter}), ["Journeys passed"] = countif(name == "${journeyTestName}" and tolong(success) == 1), ["Journey runs"] = countif(name == "${journeyTestName}") by Day = startofday(Local)\n| order by Day desc | extend Day = format_datetime(Day, "yyyy-MM-dd")'
+        size: 0
+        title: 'Day by day (trading hours, Sydney time)'
+        timeContextFromParameter: 'TimeRange'
+        queryType: 0
+        resourceType: 'microsoft.insights/components'
+        visualization: 'table'
+      }
+    }
+    {
+      type: 3
+      name: 'speed'
+      content: {
+        version: 'KqlItem/1.0'
+        query: 'availabilityResults | where ${appFilter} and tolong(success) == 1\n| summarize ["Load time (ms)"] = avg(duration) by bin(timestamp, 1h), location\n| render timechart'
+        size: 0
+        title: 'Load time by checking location (all hours)'
+        timeContextFromParameter: 'TimeRange'
+        queryType: 0
+        resourceType: 'microsoft.insights/components'
+        visualization: 'timechart'
+      }
+    }
+    {
+      type: 3
+      name: 'problems'
+      content: {
+        version: 'KqlItem/1.0'
+        query: 'availabilityResults | where tolong(success) == 0 and (${appFilter} or name == "${journeyTestName}")\n| project ["Time (Sydney)"] = datetime_utc_to_local(timestamp, "Australia/Sydney"), Check = name, Location = location, Message = message\n| order by ["Time (Sydney)"] desc | take 50'
+        size: 0
+        title: 'Recent problems (all hours)'
+        noDataMessage: 'No failed checks in this period.'
+        timeContextFromParameter: 'TimeRange'
+        queryType: 0
+        resourceType: 'microsoft.insights/components'
+        visualization: 'table'
+      }
+    }
+  ]
+  isLocked: false
+  fallbackResourceIds: [ appInsights.id ]
+}
+
+resource serviceReport 'Microsoft.Insights/workbooks@2023-06-01' = {
+  name: guid(resourceGroup().id, 'crew-app-service-report')
+  location: location
+  kind: 'shared'
+  properties: {
+    displayName: 'Crew allocation app - service report'
+    category: 'workbook'
+    sourceId: appInsights.id
+    version: 'Notebook/1.0'
+    serializedData: string(workbookContent)
+  }
+}
 
 output appInsightsName string = appInsights.name
 output appInsightsAppId string = appInsights.properties.AppId

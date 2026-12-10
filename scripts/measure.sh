@@ -22,3 +22,4 @@ echo "Uptime over the last 7 days (per test):"
 q "availabilityResults | where timestamp > ago(7d) | summarize checks = count(), uptime_pct = round(100.0 * avg(todouble(tolong(success))), 3) by name" | column -t -s $'\t'
 echo
 echo "Copy these into docs/post-incident-review.md."
+echo "When you are done, switch the drill check off again: ./scripts/drill-check.sh off"
