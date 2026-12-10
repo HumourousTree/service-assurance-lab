@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start an incident drill: take the DRILL SITE down (never the watched app) and record the time.
 set -euo pipefail
-source .lab/env
+source "$(dirname "$0")/lib-env.sh"
 read -r -p "Take down the drill site $DRILL_URL? [y/N] " ok; [[ "$ok" == "y" ]] || exit 1
 az storage blob delete --account-name "$STORAGE" -c '$web' -n index.html -o none 2>/dev/null || \
   az storage blob delete --account-name "$STORAGE" -c '$web' -n index.html --auth-mode login -o none

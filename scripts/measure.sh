@@ -4,7 +4,7 @@
 #   Alert time      = when the alert fired (from Azure Monitor)    - outage start
 #   Time to recover = first passing check after the fix            - outage start
 set -euo pipefail
-source .lab/env
+source "$(dirname "$0")/lib-env.sh"
 START=$(cat .lab/outage-start)
 APP="${PREFIX}-insights"
 

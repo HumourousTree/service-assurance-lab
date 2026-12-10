@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End the drill: restore the drill site and record the fix time.
 set -euo pipefail
-source .lab/env
+source "$(dirname "$0")/lib-env.sh"
 az storage blob upload --account-name "$STORAGE" -c '$web' -f site/index.html -n index.html \
   --content-type 'text/html' --overwrite -o none 2>/dev/null || \
   az storage blob upload --account-name "$STORAGE" -c '$web' -f site/index.html -n index.html \
