@@ -16,9 +16,9 @@ param drillSiteUrl string
 @description('Email address that receives alerts (passed at deploy time, never committed).')
 param alertEmail string
 
-@description('How often each location checks each URL, in seconds (300 = every 5 minutes).')
+@description('How often each location checks each URL, in seconds (900 = every 15 minutes, a third of the cost of 5-minute checks).')
 @allowed([300, 600, 900])
-param checkFrequencySeconds int = 300
+param checkFrequencySeconds int = 900
 
 @description('Run the drill site check? Off by default: switch on only while practising an outage drill.')
 param drillCheckEnabled bool = false
@@ -107,7 +107,7 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   }
 }
 
-// Fires when 2 of the 3 probe locations fail within 5 minutes (filters out one-off network blips).
+// Fires when 2 of the 3 probe locations fail within one check cycle (filters out one-off network blips).
 resource availabilityAlerts 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (t, i) in tests: {
   name: '${prefix}-${t.key}-down'
   location: 'global'
@@ -120,7 +120,7 @@ resource availabilityAlerts 'Microsoft.Insights/metricAlerts@2018-03-01' = [for 
       appInsights.id
     ]
     evaluationFrequency: 'PT1M'
-    windowSize: 'PT5M'
+    windowSize: checkFrequencySeconds == 300 ? 'PT5M' : 'PT15M'
     criteria: {
       'odata.type': 'Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria'
       webTestId: webTests[i].id
@@ -173,7 +173,7 @@ var workbookContent = {
     {
       type: 1
       name: 'intro'
-      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 5 minutes from Sydney, Singapore and Hong Kong. The user journey runs hourly: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only**: GYG Rhodes trades 7am to 10pm every day (Rhodes Waterside listing). Change below if that changes.' }
+      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 15 minutes from Sydney, Singapore and Hong Kong. The user journey runs hourly: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only**: GYG Rhodes trades 7am to 10pm every day (Rhodes Waterside listing). Change below if that changes.' }
     }
     {
       type: 9

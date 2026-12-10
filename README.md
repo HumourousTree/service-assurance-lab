@@ -2,7 +2,7 @@
 
 A weekend build to practise the core of service assurance on Microsoft Azure: **watch a live service, get alerted when it breaks, restore it, and measure how fast**.
 
-- **Monitors** the live app every 5 minutes from Sydney, Singapore and Hong Kong with Azure Monitor availability tests, and checks the page really contains the app (not just a 200 response).
+- **Monitors** the live app every 15 minutes from Sydney, Singapore and Hong Kong with Azure Monitor availability tests, and checks the page really contains the app (not just a 200 response).
 - **Tests the user journey** every hour in trading hours: a GitHub Actions run opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in, then reports the result to Application Insights.
 - **Reports** uptime, load time and journey results for trading hours only, in an Azure workbook (an SLA-style service report).
 - **Alerts** by email when 2 of 3 locations fail, so a single flaky probe never pages anyone.
@@ -15,7 +15,7 @@ The production-like service watched is my [daily crew allocation app](https://hu
 flowchart LR
   subgraph Probes[Azure Monitor probes: Sydney, Singapore, Hong Kong]
   end
-  Probes -- GET every 5 min --> App[Crew allocation app<br/>GitHub Pages, read-only]
+  Probes -- GET every 15 min --> App[Crew allocation app<br/>GitHub Pages, read-only]
   Probes -. only during drills .-> Drill[Drill site<br/>Azure Storage static website]
   GHA[GitHub Actions hourly<br/>Playwright user journey] -- made-up roster --> App
   GHA -- result --> AI
@@ -65,7 +65,7 @@ Then fill in [`docs/post-incident-review.md`](docs/post-incident-review.md).
 | Choice | Why |
 | --- | --- |
 | 3 probe locations, alert on 2 failing | Avoids false alarms from one location's network blip; costs a few minutes of detection time |
-| 5-minute checks | Good balance of detection speed and cost for a lab; production would often use 1 minute |
+| 15-minute checks | Keeps a student budget low (each check run is billed); production would often use 1 to 5 minutes, at the cost of slower detection |
 | Separate drill target | Practise real outages without risking a service people depend on |
 | Infrastructure as code (Bicep) | The whole setup is reviewable, repeatable and deleted in one command |
 | Content match on the page | GitHub Pages can serve a blank or broken page with a 200; the check looks for the app's title |
