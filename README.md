@@ -24,9 +24,10 @@ flowchart LR
 ## Run it (Azure Cloud Shell, about 10 minutes)
 
 1. Get an Azure subscription, for example **Azure for Students** (free credit, sign in with your university account).
-2. Open **Cloud Shell** (bash) in the Azure portal and clone this repo:
+2. Open **Cloud Shell** (bash) in the Azure portal and clone this repo. While it's private, sign in to GitHub first (`gh` is preinstalled in Cloud Shell):
    ```bash
-   git clone https://github.com/HumourousTree/service-assurance-lab && cd service-assurance-lab
+   gh auth login            # choose GitHub.com, HTTPS, login with a web browser
+   gh repo clone HumourousTree/service-assurance-lab && cd service-assurance-lab
    ```
 3. Deploy:
    ```bash
