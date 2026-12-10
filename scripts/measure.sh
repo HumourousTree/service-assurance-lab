@@ -8,8 +8,10 @@ source "$(dirname "$0")/lib-env.sh"
 START=$(cat .lab/outage-start)
 APP="${PREFIX}-insights"
 
-q() { az monitor app-insights query -a "$APP" -g "$RG" --analytics-query "$1" \
-        --query 'tables[0].rows' -o tsv; }
+# Query through Azure Resource Manager: works in Cloud Shell, where `az monitor app-insights query` can't sign in.
+AI_ID=$(az resource show -g "$RG" -n "$APP" --resource-type Microsoft.Insights/components --query id -o tsv)
+q() { az rest --method post --url "https://management.azure.com${AI_ID}/query?api-version=2018-04-20" \
+        --body "$(jq -n --arg q "$1" '{query: $q}')" --query 'tables[0].rows' -o tsv; }
 
 echo "Outage started:        $START"
 echo "First failed check:    $(q "availabilityResults | where name == 'Drill site' and timestamp >= datetime($START) and tolong(success) == 0 | summarize min(timestamp)")"
