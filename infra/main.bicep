@@ -134,7 +134,7 @@ resource availabilityAlerts 'Microsoft.Insights/metricAlerts@2018-03-01' = [for 
   }
 }]
 
-// The hourly user-journey check (GitHub Actions) reports here. One failed run is enough to alert:
+// The user-journey check (GitHub Actions, every 15 minutes in trading hours) reports here. One failed run is enough to alert:
 // it means the app loaded but did not do its job.
 var journeyTestName = 'User journey: roster to daily sheet'
 resource journeyAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {
@@ -164,6 +164,35 @@ resource journeyAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview
   }
 }
 
+// Heartbeat ("monitor the monitor"): GitHub may delay or skip scheduled runs, and silence looks like health.
+// Alert when no journey result has arrived for 3 hours while the shop has been open long enough to expect one.
+resource journeyHeartbeat 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {
+  name: '${prefix}-journey-silent'
+  location: location
+  properties: {
+    displayName: '${prefix}-journey-silent'
+    description: 'No user-journey result for 3 hours during GYG Rhodes trading hours: the journey check itself has stopped reporting.'
+    severity: 2
+    enabled: true
+    scopes: [ appInsights.id ]
+    evaluationFrequency: 'PT1H'
+    windowSize: 'PT3H'
+    criteria: {
+      allOf: [
+        {
+          query: 'let h = hourofday(datetime_utc_to_local(now(), "Australia/Sydney")); availabilityResults | where name == "${journeyTestName}" | summarize n = count() | where n == 0 and h >= 10 and h <= 22'
+          timeAggregation: 'Count'
+          operator: 'GreaterThanOrEqual'
+          threshold: 1
+          failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: { actionGroups: [ actionGroup.id ] }
+  }
+}
+
 // Service report (Azure workbook): uptime, speed and journey results, counted in trading hours only.
 var appFilter = '(name startswith "Crew allocation app" or name startswith "Watched app")'
 var inHours = 'extend Local = datetime_utc_to_local(timestamp, "Australia/Sydney") | where hourofday(Local) >= {OpenHour} and hourofday(Local) < {CloseHour}'
@@ -173,7 +202,7 @@ var workbookContent = {
     {
       type: 1
       name: 'intro'
-      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 15 minutes from Sydney, Singapore and Hong Kong. The user journey runs hourly: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only**: GYG Rhodes trades 7am to 10pm every day (Rhodes Waterside listing). Change below if that changes.' }
+      content: { json: '## Crew allocation app: service report\nRead-only checks of the live app used at GYG Rhodes. Uptime and speed come from Azure Monitor checks every 15 minutes from Sydney, Singapore and Hong Kong. The user journey runs every 15 minutes in trading hours: it opens the app in a fresh browser, pastes a made-up roster and checks the daily sheet fills in. Figures count **trading hours only**: GYG Rhodes trades 7am to 10pm every day (Rhodes Waterside listing). Change below if that changes.' }
     }
     {
       type: 9
@@ -220,7 +249,7 @@ var workbookContent = {
       name: 'kpis'
       content: {
         version: 'KqlItem/1.0'
-        query: 'let a = availabilityResults | ${inHours};\nunion\n(a | where ${appFilter} | summarize v = round(100.0 * avg(todouble(tolong(success))), 2) | project Order = 1, Metric = "Uptime in trading hours", Value = strcat(v, "%")),\n(a | where ${appFilter} and tolong(success) == 1 | summarize v = round(avg(duration)) | project Order = 2, Metric = "Average load time", Value = strcat(v, " ms")),\n(a | where name == "${journeyTestName}" | summarize p = countif(tolong(success) == 1), n = count() | project Order = 3, Metric = "User journeys passed", Value = strcat(p, " of ", n)),\n(a | where ${appFilter} | summarize f = countif(tolong(success) == 0), n = count() | project Order = 4, Metric = "Failed checks", Value = strcat(f, " of ", n))\n| order by Order asc'
+        query: 'let a = availabilityResults | ${inHours};\nlet hrs = range h from bin(todatetime("{TimeRange:start}"), 1h) to now() - 1h step 1h | where hourofday(datetime_utc_to_local(h, "Australia/Sydney")) >= {OpenHour} and hourofday(datetime_utc_to_local(h, "Australia/Sydney")) < {CloseHour};\nlet seen = availabilityResults | where name == "${journeyTestName}" | summarize by h = bin(timestamp, 1h) | extend got = 1;\nunion\n(a | where ${appFilter} | summarize v = round(100.0 * avg(todouble(tolong(success))), 2) | project Order = 1, Metric = "Uptime in trading hours", Value = strcat(v, "%")),\n(a | where ${appFilter} and tolong(success) == 1 | summarize v = round(avg(duration)) | project Order = 2, Metric = "Average load time", Value = strcat(v, " ms")),\n(a | where name == "${journeyTestName}" | summarize p = countif(tolong(success) == 1), n = count() | project Order = 3, Metric = "User journeys passed", Value = strcat(p, " of ", n)),\n(a | where ${appFilter} | summarize f = countif(tolong(success) == 0), n = count() | project Order = 4, Metric = "Failed checks", Value = strcat(f, " of ", n)),\n(hrs | join kind=leftouter seen on h | summarize e = count(), c = countif(got == 1) | project Order = 5, Metric = "Trading hours with a journey result", Value = strcat(c, " of ", e))\n| order by Order asc'
         size: 4
         title: 'Summary for the period'
         timeContextFromParameter: 'TimeRange'
@@ -239,7 +268,7 @@ var workbookContent = {
       name: 'daily'
       content: {
         version: 'KqlItem/1.0'
-        query: 'availabilityResults | ${inHours}\n| summarize ["Uptime %"] = round(100.0 * avgif(todouble(tolong(success)), ${appFilter}), 2), ["Avg load (ms)"] = round(avgif(duration, ${appFilter} and tolong(success) == 1)), ["Checks"] = countif(${appFilter}), ["Journeys passed"] = countif(name == "${journeyTestName}" and tolong(success) == 1), ["Journey runs"] = countif(name == "${journeyTestName}") by Day = startofday(Local)\n| order by Day desc | extend Day = format_datetime(Day, "yyyy-MM-dd")'
+        query: 'availabilityResults | ${inHours}\n| summarize ["Uptime %"] = round(100.0 * avgif(todouble(tolong(success)), ${appFilter}), 2), ["Avg load (ms)"] = round(avgif(duration, ${appFilter} and tolong(success) == 1)), ["Checks"] = countif(${appFilter}), ["Journeys passed"] = countif(name == "${journeyTestName}" and tolong(success) == 1), ["Journey runs"] = countif(name == "${journeyTestName}"), ["Hours with a journey (of 15)"] = dcountif(bin(timestamp, 1h), name == "${journeyTestName}") by Day = startofday(Local)\n| order by Day desc | extend Day = format_datetime(Day, "yyyy-MM-dd")'
         size: 0
         title: 'Day by day (trading hours, Sydney time)'
         timeContextFromParameter: 'TimeRange'

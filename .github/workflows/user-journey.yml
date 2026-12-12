@@ -1,10 +1,11 @@
 name: User journey check
 
-# Every hour during Rhodes trading hours, 7am to 10pm (runs 7:17am to 9:17pm Sydney summer time; cron is UTC),
-# plus on demand from the Actions tab. Each run takes about a minute of Actions time.
+# Every 15 minutes during Rhodes trading hours, 7am to 10pm (7:07am to 9:52pm Sydney summer time; cron is UTC).
+# GitHub delays or skips scheduled runs on quiet repos, so a heartbeat alert in Azure watches for missing results.
+# Also runs on demand from the Actions tab. Each run takes about a minute of Actions time (free on a public repo).
 on:
   schedule:
-    - cron: '17 20-23,0-10 * * *'
+    - cron: '7,22,37,52 20-23,0-10 * * *'
   workflow_dispatch:
 
 permissions:
